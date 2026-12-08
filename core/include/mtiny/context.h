@@ -134,7 +134,7 @@ private:
     bool attention_forward(int layer_idx, int start_pos, int seq_len);
 
     // FFN
-    bool ffn_forward(int layer_idx, int seq_len);
+    bool ffn_forward(int layer_idx, int start_pos, int seq_len);
 
     // Sampling
     int sample_token(const float* logits);

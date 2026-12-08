@@ -69,6 +69,10 @@ public:
     void* map_buffer(Buffer* buffer, size_t offset, size_t size) override;
     void unmap_buffer(Buffer* buffer) override;
 
+public:
+    // Public accessor for Vulkan device (needed by kernels)
+    VkDevice device() const { return device_; }
+
 private:
     VkInstance instance_ = VK_NULL_HANDLE;
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
@@ -82,7 +86,6 @@ private:
 
     // Accessors for CpuBuffer
     friend class CpuBuffer;
-    VkDevice device() const { return device_; }
     uint32_t find_memory_type(uint32_t type_filter, VkMemoryPropertyFlags properties) const {
         for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; ++i) {
             if ((type_filter & (1 << i)) &&
@@ -157,7 +160,7 @@ private:
 // CPU Descriptor Set
 class CpuDescriptorSet : public DescriptorSet {
 public:
-    void write_buffer(uint32_t binding, Buffer* buffer, size_t offset, size_t size) override;
+    void write_buffer(uint32_t binding, const Buffer* buffer, size_t offset, size_t size) override;
     void write_image(uint32_t binding, void* image_view, void* sampler) override;
 
     VkDescriptorSet descriptor_set() const { return descriptor_set_; }

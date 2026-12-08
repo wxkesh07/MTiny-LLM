@@ -1,0 +1,6 @@
+build/
+build_vs/
+*.gguf
+*.log
+models/
+ninja_log.txt

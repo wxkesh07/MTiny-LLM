@@ -114,7 +114,7 @@ public:
 class DescriptorSet {
 public:
     virtual ~DescriptorSet() = default;
-    virtual void write_buffer(uint32_t binding, Buffer* buffer, size_t offset, size_t size) = 0;
+    virtual void write_buffer(uint32_t binding, const Buffer* buffer, size_t offset, size_t size) = 0;
     virtual void write_image(uint32_t binding, void* image_view, void* sampler) = 0;
 };
 

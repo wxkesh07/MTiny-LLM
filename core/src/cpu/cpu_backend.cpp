@@ -3,6 +3,8 @@
 namespace mtiny {
 
 Error CpuBackend::initialize(const DeviceProperties* preferred) {
+    printf("[MTiny] CpuBackend::initialize() called\n");
+    fflush(stdout);
     // Create Vulkan instance with lavapipe (CPU Vulkan implementation)
     VkApplicationInfo app_info{};
     app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -24,7 +26,7 @@ Error CpuBackend::initialize(const DeviceProperties* preferred) {
     VkResult result = vkCreateInstance(&create_info, nullptr, &instance_);
     if (result != VK_SUCCESS) return Error::NOT_SUPPORTED;
 
-    // Find physical device (prefer lavapipe/CPU)
+    // Find physical device (prefer lavapipe/CPU, but accept any with compute)
     uint32_t device_count = 0;
     vkEnumeratePhysicalDevices(instance_, &device_count, nullptr);
     if (device_count == 0) return Error::NOT_SUPPORTED;
@@ -32,7 +34,7 @@ Error CpuBackend::initialize(const DeviceProperties* preferred) {
     std::vector<VkPhysicalDevice> devices(device_count);
     vkEnumeratePhysicalDevices(instance_, &device_count, devices.data());
 
-    // Prefer CPU device (lavapipe)
+    // First pass: prefer CPU device (lavapipe)
     for (auto dev : devices) {
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(dev, &props);
@@ -41,21 +43,44 @@ Error CpuBackend::initialize(const DeviceProperties* preferred) {
             break;
         }
     }
-    if (!physical_device_) physical_device_ = devices[0];
 
-    // Get queue family
-    uint32_t queue_family_count = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &queue_family_count, nullptr);
-    std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
-    vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &queue_family_count, queue_families.data());
+    // Second pass: if no CPU device, find any device with compute queue
+    if (!physical_device_) {
+        for (auto dev : devices) {
+            uint32_t queue_family_count = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(dev, &queue_family_count, nullptr);
+            std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
+            vkGetPhysicalDeviceQueueFamilyProperties(dev, &queue_family_count, queue_families.data());
 
-    for (uint32_t i = 0; i < queue_family_count; ++i) {
-        if (queue_families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
-            queue_family_index_ = i;
-            break;
+            for (uint32_t i = 0; i < queue_family_count; ++i) {
+                if (queue_families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
+                    physical_device_ = dev;
+                    queue_family_index_ = i;
+                    break;
+                }
+            }
+            if (physical_device_) break;
         }
     }
-    if (queue_family_index_ == UINT32_MAX) return Error::NOT_SUPPORTED;
+
+    // Fallback: use first device
+    if (!physical_device_) physical_device_ = devices[0];
+
+    // Get queue family (if not already found in device selection)
+    if (queue_family_index_ == UINT32_MAX) {
+        uint32_t queue_family_count = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &queue_family_count, nullptr);
+        std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
+        vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &queue_family_count, queue_families.data());
+
+        for (uint32_t i = 0; i < queue_family_count; ++i) {
+            if (queue_families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
+                queue_family_index_ = i;
+                break;
+            }
+        }
+        if (queue_family_index_ == UINT32_MAX) return Error::NOT_SUPPORTED;
+    }
 
     // Create device
     float queue_priority = 1.0f;
@@ -80,10 +105,23 @@ Error CpuBackend::initialize(const DeviceProperties* preferred) {
     device_info.pEnabledFeatures = &features;
     device_info.pNext = &features11;
 
+    // Print device info for debugging
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(physical_device_, &props);
+    printf("[MTiny] Selected device: %s (type=%d)\n", props.deviceName, props.deviceType);
+    fflush(stdout);
+
     result = vkCreateDevice(physical_device_, &device_info, nullptr, &device_);
-    if (result != VK_SUCCESS) return Error::NOT_SUPPORTED;
+    if (result != VK_SUCCESS) {
+        printf("[MTiny] vkCreateDevice failed: %d\n", result);
+        fflush(stdout);
+        return Error::NOT_SUPPORTED;
+    }
+    printf("[MTiny] Device created successfully\n");
+    fflush(stdout);
 
     vkGetDeviceQueue(device_, queue_family_index_, 0, &queue_);
+    printf("[MTiny] Queue acquired\n");
 
     // Create command pool
     VkCommandPoolCreateInfo pool_info{};
@@ -153,7 +191,11 @@ Buffer* CpuBackend::create_buffer(const BufferDesc& desc) {
 }
 
 void CpuBackend::destroy_buffer(Buffer* buffer) {
+    printf("[MTiny] CpuBackend::destroy_buffer: buffer=%p\n", buffer);
+    fflush(stdout);
     delete buffer;
+    printf("[MTiny] CpuBackend::destroy_buffer: done\n");
+    fflush(stdout);
 }
 
 BufferPool* CpuBackend::create_pool() {
@@ -161,6 +203,8 @@ BufferPool* CpuBackend::create_pool() {
 }
 
 Tensor CpuBackend::create_tensor(const Shape& shape, DataType dtype, MemoryType mem_type) {
+    printf("[MTiny] CpuBackend::create_tensor: shape ndim=%d, dtype=%d\n", (int)shape.ndim, (int)dtype);
+    fflush(stdout);
     return Tensor(this, shape, dtype, mem_type);
 }
 
@@ -293,13 +337,26 @@ DescriptorSet* CpuBackend::create_descriptor_set(const DescriptorSetLayoutDesc& 
 }
 
 void CpuBackend::destroy_descriptor_set(DescriptorSet* set) {
+    printf("[MTiny] CpuBackend::destroy_descriptor_set: entry, set=%p\n", set);
+    fflush(stdout);
     if (auto* cpu_set = dynamic_cast<CpuDescriptorSet*>(set)) {
+        printf("[MTiny] CpuBackend::destroy_descriptor_set: cpu_set=%p, desc_set=%p, device=%p, pool=%p\n",
+               cpu_set, (void*)cpu_set->descriptor_set(), (void*)device_, (void*)descriptor_pool_);
+        fflush(stdout);
         if (cpu_set->descriptor_set() != VK_NULL_HANDLE) {
             VkDescriptorSet desc_set = cpu_set->descriptor_set();
+            printf("[MTiny] CpuBackend::destroy_descriptor_set: calling vkFreeDescriptorSets\n");
+            fflush(stdout);
             vkFreeDescriptorSets(device_, descriptor_pool_, 1, &desc_set);
+            printf("[MTiny] CpuBackend::destroy_descriptor_set: vkFreeDescriptorSets done\n");
+            fflush(stdout);
         }
     }
+    printf("[MTiny] CpuBackend::destroy_descriptor_set: deleting set object\n");
+    fflush(stdout);
     delete set;
+    printf("[MTiny] CpuBackend::destroy_descriptor_set: done\n");
+    fflush(stdout);
 }
 
 ComputeGraph* CpuBackend::create_compute_graph() {
@@ -462,13 +519,19 @@ void CpuBackend::unmap_buffer(Buffer* buffer) {
 
 // CpuBuffer implementation
 CpuBuffer::CpuBuffer(Backend* backend, const BufferDesc& desc) : Buffer(backend, desc) {
+    printf("[MTiny] CpuBuffer::CpuBuffer: size=%zu, mappable=%d\n", desc.size, desc.mappable);
+    fflush(stdout);
     data_ = std::make_unique<uint8_t[]>(desc.size);
     handle_ = data_.get();
+    printf("[MTiny] CpuBuffer: host allocation done\n");
+    fflush(stdout);
 
     // Create a real VkBuffer for descriptor binding
     CpuBackend* cpu_backend = dynamic_cast<CpuBackend*>(backend);
     if (cpu_backend) {
         VkDevice device = cpu_backend->device();
+        printf("[MTiny] CpuBuffer: creating VkBuffer\n");
+        fflush(stdout);
 
         VkBufferCreateInfo buffer_info{};
         buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -478,23 +541,43 @@ CpuBuffer::CpuBuffer(Backend* backend, const BufferDesc& desc) : Buffer(backend,
 
         VkResult result = vkCreateBuffer(device, &buffer_info, nullptr, &vk_buffer_);
         if (result != VK_SUCCESS) {
+            printf("[MTiny] CpuBuffer: vkCreateBuffer failed: %d\n", result);
+            fflush(stdout);
             vk_buffer_ = VK_NULL_HANDLE;
             return;
         }
+        printf("[MTiny] CpuBuffer: VkBuffer created\n");
+        fflush(stdout);
 
         VkMemoryRequirements mem_reqs;
         vkGetBufferMemoryRequirements(device, vk_buffer_, &mem_reqs);
+        printf("[MTiny] CpuBuffer: mem_reqs.size=%zu, alignment=%zu, typeBits=%u\n", mem_reqs.size, mem_reqs.alignment, mem_reqs.memoryTypeBits);
+        fflush(stdout);
 
         VkMemoryAllocateInfo alloc_info{};
         alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         alloc_info.allocationSize = mem_reqs.size;
         alloc_info.memoryTypeIndex = cpu_backend->find_memory_type(mem_reqs.memoryTypeBits,
                                                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        printf("[MTiny] CpuBuffer: memoryTypeIndex=%u\n", alloc_info.memoryTypeIndex);
+        fflush(stdout);
+
+        if (alloc_info.memoryTypeIndex == UINT32_MAX) {
+            printf("[MTiny] CpuBuffer: find_memory_type failed!\n");
+            fflush(stdout);
+            vkDestroyBuffer(device, vk_buffer_, nullptr);
+            vk_buffer_ = VK_NULL_HANDLE;
+            return;
+        }
 
         result = vkAllocateMemory(device, &alloc_info, nullptr, &vk_memory_);
         if (result == VK_SUCCESS) {
             vkBindBufferMemory(device, vk_buffer_, vk_memory_, 0);
+            printf("[MTiny] CpuBuffer: VkBuffer memory bound\n");
+            fflush(stdout);
         } else {
+            printf("[MTiny] CpuBuffer: vkAllocateMemory failed: %d\n", result);
+            fflush(stdout);
             vkDestroyBuffer(device, vk_buffer_, nullptr);
             vk_buffer_ = VK_NULL_HANDLE;
         }
@@ -531,6 +614,18 @@ void CpuBuffer::copy_from(Buffer* src, size_t src_offset, size_t dst_offset, siz
 }
 
 void CpuBuffer::copy_from_host(const void* src, size_t offset, size_t size) {
+    printf("[MTiny] CpuBuffer::copy_from_host: offset=%zu, size=%zu, data_.get()=%p, desc_.size=%zu\n", offset, size, data_.get(), desc_.size);
+    fflush(stdout);
+    if (!data_) {
+        printf("[MTiny] CpuBuffer::copy_from_host: ERROR - data_ is null!\n");
+        fflush(stdout);
+        return;
+    }
+    if (offset + size > desc_.size) {
+        printf("[MTiny] CpuBuffer::copy_from_host: ERROR - offset+size (%zu) > desc_.size (%zu)!\n", offset + size, desc_.size);
+        fflush(stdout);
+        return;
+    }
     std::memcpy(data_.get() + offset, src, size);
 }
 

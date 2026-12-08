@@ -25,9 +25,26 @@ option(BUILD_TESTS          "Build tests" OFF)
 option(BUILD_EXAMPLES       "Build examples" OFF)
 option(USE_SYSTEM_VULKAN    "Use system Vulkan SDK" ON)
 
+# The Metal and Vulkan backends are declared but their sources are not in this
+# tree yet. Turning those options on would make add_subdirectory() fail, so a
+# backend is only enabled on a platform when its sources actually exist.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/src/metal/metal_backend.mm")
+    set(MTINY_METAL_SOURCES_EXIST TRUE)
+else()
+    set(MTINY_METAL_SOURCES_EXIST FALSE)
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/src/vulkan/vulkan_backend.cpp")
+    set(MTINY_VULKAN_SOURCES_EXIST TRUE)
+else()
+    set(MTINY_VULKAN_SOURCES_EXIST FALSE)
+endif()
+
 # Platform detection
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    set(BUILD_METAL_BACKEND ON CACHE BOOL "Build Metal backend" FORCE)
+    if(MTINY_METAL_SOURCES_EXIST)
+        set(BUILD_METAL_BACKEND ON CACHE BOOL "Build Metal backend" FORCE)
+    endif()
     if(NOT CMAKE_OSX_ARCHITECTURES)
         set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
     endif()
@@ -35,13 +52,17 @@ endif()
 
 if(ANDROID)
     set(BUILD_ANDROID ON CACHE BOOL "Build for Android" FORCE)
-    set(BUILD_VULKAN_BACKEND ON CACHE BOOL "Build Vulkan backend" FORCE)
     set(BUILD_CPU_BACKEND ON CACHE BOOL "Build CPU backend" FORCE)
+    if(MTINY_VULKAN_SOURCES_EXIST)
+        set(BUILD_VULKAN_BACKEND ON CACHE BOOL "Build Vulkan backend" FORCE)
+    endif()
 endif()
 
 if(IOS)
     set(BUILD_IOS ON CACHE BOOL "Build for iOS" FORCE)
-    set(BUILD_METAL_BACKEND ON CACHE BOOL "Build Metal backend" FORCE)
+    if(MTINY_METAL_SOURCES_EXIST)
+        set(BUILD_METAL_BACKEND ON CACHE BOOL "Build Metal backend" FORCE)
+    endif()
 endif()
 
 # Include cmake modules
@@ -52,11 +73,21 @@ find_package(Threads REQUIRED)
 
 # Vulkan
 if(BUILD_VULKAN_BACKEND OR BUILD_CPU_BACKEND)
-    if(USE_SYSTEM_VULKAN)
+    if(ANDROID)
+        # The NDK ships the Vulkan headers and the platform loader, so the app
+        # build does not need the desktop Vulkan SDK.
+        set(VULKAN_INCLUDE_DIR
+            "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/${ANDROID_HOST_TAG}/sysroot/usr/include")
+        set(VULKAN_LIBRARIES vulkan)
+    elseif(USE_SYSTEM_VULKAN)
         find_package(Vulkan REQUIRED)
+        set(VULKAN_INCLUDE_DIR ${Vulkan_INCLUDE_DIR})
+        set(VULKAN_LIBRARIES ${Vulkan_LIBRARIES})
     else()
         # Could fetch Vulkan SDK via FetchContent
         find_package(Vulkan REQUIRED)
+        set(VULKAN_INCLUDE_DIR ${Vulkan_INCLUDE_DIR})
+        set(VULKAN_LIBRARIES ${Vulkan_LIBRARIES})
     endif()
 endif()
 
@@ -67,6 +98,9 @@ if(BUILD_METAL_BACKEND AND APPLE)
     find_library(FOUNDATION_FRAMEWORK Foundation)
     find_library(QUARTZCORE_FRAMEWORK QuartzCore)
 endif()
+
+# Disable ggml Vulkan backend to avoid issues on Windows without lavapipe
+set(GGML_VULKAN OFF CACHE BOOL "ggml: use Vulkan" FORCE)
 
 # llama.cpp submodule
 add_subdirectory(third_party/llama.cpp)

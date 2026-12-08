@@ -126,6 +126,7 @@ mtiny_error_t mtiny_initialize();
 void mtiny_shutdown();
 
 mtiny_backend_t* mtiny_backend_create(mtiny_backend_type_t type);
+mtiny_error_t mtiny_backend_initialize(mtiny_backend_t* backend);
 void mtiny_backend_destroy(mtiny_backend_t* backend);
 
 mtiny_model_t* mtiny_model_load_gguf(const char* path, mtiny_backend_t* backend);
@@ -137,6 +138,10 @@ void mtiny_context_destroy(mtiny_context_t* ctx);
 int mtiny_generate(mtiny_context_t* ctx, const int* prompt, int prompt_len, int* output, int max_tokens, float temp, float top_p, int top_k);
 int mtiny_tokenize(mtiny_model_t* model, const char* text, int* tokens, int max_tokens, int add_bos);
 int mtiny_detokenize(mtiny_model_t* model, const int* tokens, int num_tokens, char* buffer, int buffer_size);
+
+// Chat template
+const char* mtiny_model_get_chat_template(mtiny_model_t* model);
+int mtiny_model_apply_chat_template(mtiny_model_t* model, const char** roles, const char** contents, int num_messages, int add_assistant_prompt, char* buffer, int buffer_size);
 
 #ifdef __cplusplus
 }

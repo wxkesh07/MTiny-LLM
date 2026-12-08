@@ -48,17 +48,34 @@ void silu(Tensor& out, const Tensor& in) {
     if (!shader_module) return;
 
     // Create descriptor set layout (3 buffers: params, input, output)
-    DescriptorSetLayoutDesc layout_desc;
-    layout_desc.bindings = {
+    DescriptorSetLayoutDesc desc_set_layout;
+    desc_set_layout.bindings = {
         {0, DescriptorType::UNIFORM_BUFFER, 1},   // params
         {1, DescriptorType::STORAGE_BUFFER, 1},   // Input
         {2, DescriptorType::STORAGE_BUFFER, 1},   // Output
     };
 
+    // Create pipeline layout from descriptor set layout
+    PipelineLayoutDesc pipeline_layout;
+    for (const auto& binding : desc_set_layout.bindings) {
+        PipelineLayoutDesc::Binding pl_binding;
+        pl_binding.binding = binding.binding;
+        switch (binding.type) {
+            case DescriptorType::UNIFORM_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::UNIFORM_BUFFER; break;
+            case DescriptorType::STORAGE_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_BUFFER; break;
+            case DescriptorType::STORAGE_IMAGE: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_IMAGE; break;
+            case DescriptorType::SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+            case DescriptorType::COMBINED_IMAGE_SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+        }
+        pl_binding.count = binding.count;
+        pl_binding.stages = ShaderStageFlags::COMPUTE;
+        pipeline_layout.bindings.push_back(pl_binding);
+    }
+
     // Create pipeline
     PipelineDesc pipeline_desc;
     pipeline_desc.shader = shader_module;
-    pipeline_desc.layout = layout_desc;
+    pipeline_desc.layout = pipeline_layout;
     pipeline_desc.workgroup_size[0] = 256;
     pipeline_desc.workgroup_size[1] = 1;
     pipeline_desc.workgroup_size[2] = 1;
@@ -70,7 +87,7 @@ void silu(Tensor& out, const Tensor& in) {
     }
 
     // Create descriptor set
-    DescriptorSet* descriptor_set = backend->create_descriptor_set(layout_desc);
+    DescriptorSet* descriptor_set = backend->create_descriptor_set(desc_set_layout);
     if (!descriptor_set) {
         backend->destroy_pipeline(pipeline);
         backend->destroy_shader_module(shader_module);
@@ -80,8 +97,7 @@ void silu(Tensor& out, const Tensor& in) {
     // Create uniform buffer for params
     BufferDesc param_desc;
     param_desc.size = sizeof(SiluParams);
-    param_desc.usage = BufferUsage::UNIFORM;
-    param_desc.memory_type = MemoryType::HOST;
+        param_desc.memory_type = MemoryType::HOST;
     Buffer* param_buffer = backend->create_buffer(param_desc);
 
     // Map and write params
@@ -158,11 +174,11 @@ void rope(Tensor& out, const Tensor& in, int pos, int dim, float theta) {
     int B = 1;
     int S, H;
 
-    if (in_shape.rank() == 3) {
+    if (in_shape.ndim == 3) {
         B = in_shape[0];
         S = in_shape[1];
         H = in_shape[2];
-    } else if (in_shape.rank() == 2) {
+    } else if (in_shape.ndim == 2) {
         S = in_shape[0];
         H = in_shape[1];
     } else {
@@ -197,17 +213,34 @@ void rope(Tensor& out, const Tensor& in, int pos, int dim, float theta) {
     if (!shader_module) return;
 
     // Create descriptor set layout (3 buffers: params, input, output)
-    DescriptorSetLayoutDesc layout_desc;
-    layout_desc.bindings = {
+    DescriptorSetLayoutDesc desc_set_layout;
+    desc_set_layout.bindings = {
         {0, DescriptorType::UNIFORM_BUFFER, 1},   // params
         {1, DescriptorType::STORAGE_BUFFER, 1},   // Input
         {2, DescriptorType::STORAGE_BUFFER, 1},   // Output
     };
 
+    // Create pipeline layout from descriptor set layout
+    PipelineLayoutDesc pipeline_layout;
+    for (const auto& binding : desc_set_layout.bindings) {
+        PipelineLayoutDesc::Binding pl_binding;
+        pl_binding.binding = binding.binding;
+        switch (binding.type) {
+            case DescriptorType::UNIFORM_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::UNIFORM_BUFFER; break;
+            case DescriptorType::STORAGE_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_BUFFER; break;
+            case DescriptorType::STORAGE_IMAGE: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_IMAGE; break;
+            case DescriptorType::SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+            case DescriptorType::COMBINED_IMAGE_SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+        }
+        pl_binding.count = binding.count;
+        pl_binding.stages = ShaderStageFlags::COMPUTE;
+        pipeline_layout.bindings.push_back(pl_binding);
+    }
+
     // Create pipeline
     PipelineDesc pipeline_desc;
     pipeline_desc.shader = shader_module;
-    pipeline_desc.layout = layout_desc;
+    pipeline_desc.layout = pipeline_layout;
     pipeline_desc.workgroup_size[0] = 256;
     pipeline_desc.workgroup_size[1] = 1;
     pipeline_desc.workgroup_size[2] = 1;
@@ -219,7 +252,7 @@ void rope(Tensor& out, const Tensor& in, int pos, int dim, float theta) {
     }
 
     // Create descriptor set
-    DescriptorSet* descriptor_set = backend->create_descriptor_set(layout_desc);
+    DescriptorSet* descriptor_set = backend->create_descriptor_set(desc_set_layout);
     if (!descriptor_set) {
         backend->destroy_pipeline(pipeline);
         backend->destroy_shader_module(shader_module);
@@ -229,8 +262,7 @@ void rope(Tensor& out, const Tensor& in, int pos, int dim, float theta) {
     // Create uniform buffer for params
     BufferDesc param_desc;
     param_desc.size = sizeof(RoPEParams);
-    param_desc.usage = BufferUsage::UNIFORM;
-    param_desc.memory_type = MemoryType::HOST;
+        param_desc.memory_type = MemoryType::HOST;
     Buffer* param_buffer = backend->create_buffer(param_desc);
 
     // Map and write params

@@ -42,11 +42,11 @@ void attention_qkv(Tensor& qkv, const Tensor& x, const Tensor& weight) {
     int B = 1;
     int S, H;
 
-    if (x_shape.rank() == 3) {
+    if (x_shape.ndim == 3) {
         B = x_shape[0];
         S = x_shape[1];
         H = x_shape[2];
-    } else if (x_shape.rank() == 2) {
+    } else if (x_shape.ndim == 2) {
         S = x_shape[0];
         H = x_shape[1];
     } else {
@@ -69,17 +69,34 @@ void attention_qkv(Tensor& qkv, const Tensor& x, const Tensor& weight) {
     ShaderModule* shader_module = backend->create_shader_module(shader_desc);
     if (!shader_module) return;
 
-    DescriptorSetLayoutDesc layout_desc;
-    layout_desc.bindings = {
+    DescriptorSetLayoutDesc desc_set_layout;
+    desc_set_layout.bindings = {
         {0, DescriptorType::UNIFORM_BUFFER, 1},   // params
         {1, DescriptorType::STORAGE_BUFFER, 1},   // Input x
         {2, DescriptorType::STORAGE_BUFFER, 1},   // Weight
         {3, DescriptorType::STORAGE_BUFFER, 1},   // Output qkv
     };
 
+    // Create pipeline layout from descriptor set layout
+    PipelineLayoutDesc pipeline_layout;
+    for (const auto& binding : desc_set_layout.bindings) {
+        PipelineLayoutDesc::Binding pl_binding;
+        pl_binding.binding = binding.binding;
+        switch (binding.type) {
+            case DescriptorType::UNIFORM_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::UNIFORM_BUFFER; break;
+            case DescriptorType::STORAGE_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_BUFFER; break;
+            case DescriptorType::STORAGE_IMAGE: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_IMAGE; break;
+            case DescriptorType::SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+            case DescriptorType::COMBINED_IMAGE_SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+        }
+        pl_binding.count = binding.count;
+        pl_binding.stages = ShaderStageFlags::COMPUTE;
+        pipeline_layout.bindings.push_back(pl_binding);
+    }
+
     PipelineDesc pipeline_desc;
     pipeline_desc.shader = shader_module;
-    pipeline_desc.layout = layout_desc;
+    pipeline_desc.layout = pipeline_layout;
     pipeline_desc.workgroup_size[0] = 256;
     pipeline_desc.workgroup_size[1] = 1;
     pipeline_desc.workgroup_size[2] = 1;
@@ -90,7 +107,7 @@ void attention_qkv(Tensor& qkv, const Tensor& x, const Tensor& weight) {
         return;
     }
 
-    DescriptorSet* descriptor_set = backend->create_descriptor_set(layout_desc);
+    DescriptorSet* descriptor_set = backend->create_descriptor_set(desc_set_layout);
     if (!descriptor_set) {
         backend->destroy_pipeline(pipeline);
         backend->destroy_shader_module(shader_module);
@@ -99,8 +116,7 @@ void attention_qkv(Tensor& qkv, const Tensor& x, const Tensor& weight) {
 
     BufferDesc param_desc;
     param_desc.size = sizeof(AttentionQKVParams);
-    param_desc.usage = BufferUsage::UNIFORM;
-    param_desc.memory_type = MemoryType::HOST;
+        param_desc.memory_type = MemoryType::HOST;
     Buffer* param_buffer = backend->create_buffer(param_desc);
 
     AttentionQKVParams params;
@@ -160,9 +176,9 @@ void attention_scores(Tensor& scores, const Tensor& q, const Tensor& k, float sc
 
     // q: [B, S, H], k: [B, S, H], scores: [B, S, S]
     Shape q_shape = q.shape();
-    int B = q_shape.rank() == 3 ? q_shape[0] : 1;
-    int S = q_shape.rank() == 3 ? q_shape[1] : q_shape[0];
-    int H = q_shape[q_shape.rank() - 1];
+    int B = q_shape.ndim == 3 ? q_shape[0] : 1;
+    int S = q_shape.ndim == 3 ? q_shape[1] : q_shape[0];
+    int H = q_shape[q_shape.ndim - 1];
 
     int ldq = H;
     int ldk = H;
@@ -180,17 +196,34 @@ void attention_scores(Tensor& scores, const Tensor& q, const Tensor& k, float sc
     ShaderModule* shader_module = backend->create_shader_module(shader_desc);
     if (!shader_module) return;
 
-    DescriptorSetLayoutDesc layout_desc;
-    layout_desc.bindings = {
+    DescriptorSetLayoutDesc desc_set_layout;
+    desc_set_layout.bindings = {
         {0, DescriptorType::UNIFORM_BUFFER, 1},   // params
         {1, DescriptorType::STORAGE_BUFFER, 1},   // Q
         {2, DescriptorType::STORAGE_BUFFER, 1},   // K
         {3, DescriptorType::STORAGE_BUFFER, 1},   // Scores
     };
 
+    // Create pipeline layout from descriptor set layout
+    PipelineLayoutDesc pipeline_layout;
+    for (const auto& binding : desc_set_layout.bindings) {
+        PipelineLayoutDesc::Binding pl_binding;
+        pl_binding.binding = binding.binding;
+        switch (binding.type) {
+            case DescriptorType::UNIFORM_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::UNIFORM_BUFFER; break;
+            case DescriptorType::STORAGE_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_BUFFER; break;
+            case DescriptorType::STORAGE_IMAGE: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_IMAGE; break;
+            case DescriptorType::SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+            case DescriptorType::COMBINED_IMAGE_SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+        }
+        pl_binding.count = binding.count;
+        pl_binding.stages = ShaderStageFlags::COMPUTE;
+        pipeline_layout.bindings.push_back(pl_binding);
+    }
+
     PipelineDesc pipeline_desc;
     pipeline_desc.shader = shader_module;
-    pipeline_desc.layout = layout_desc;
+    pipeline_desc.layout = pipeline_layout;
     pipeline_desc.workgroup_size[0] = 16;
     pipeline_desc.workgroup_size[1] = 16;
     pipeline_desc.workgroup_size[2] = 1;
@@ -201,7 +234,7 @@ void attention_scores(Tensor& scores, const Tensor& q, const Tensor& k, float sc
         return;
     }
 
-    DescriptorSet* descriptor_set = backend->create_descriptor_set(layout_desc);
+    DescriptorSet* descriptor_set = backend->create_descriptor_set(desc_set_layout);
     if (!descriptor_set) {
         backend->destroy_pipeline(pipeline);
         backend->destroy_shader_module(shader_module);
@@ -210,8 +243,7 @@ void attention_scores(Tensor& scores, const Tensor& q, const Tensor& k, float sc
 
     BufferDesc param_desc;
     param_desc.size = sizeof(AttentionScoresParams);
-    param_desc.usage = BufferUsage::UNIFORM;
-    param_desc.memory_type = MemoryType::HOST;
+        param_desc.memory_type = MemoryType::HOST;
     Buffer* param_buffer = backend->create_buffer(param_desc);
 
     AttentionScoresParams params;
@@ -268,8 +300,8 @@ void attention_softmax(Tensor& out, const Tensor& scores, const Tensor* mask) {
 
     // scores: [B, S, S], out: [B, S, S] (in-place)
     Shape s_shape = scores.shape();
-    int B = s_shape.rank() == 3 ? s_shape[0] : 1;
-    int S = s_shape.rank() == 3 ? s_shape[1] : s_shape[0];
+    int B = s_shape.ndim == 3 ? s_shape[0] : 1;
+    int S = s_shape.ndim == 3 ? s_shape[1] : s_shape[0];
     int lds = S;
 
     auto spirv_code = load_spirv_binary("attention_softmax");
@@ -284,15 +316,32 @@ void attention_softmax(Tensor& out, const Tensor& scores, const Tensor* mask) {
     ShaderModule* shader_module = backend->create_shader_module(shader_desc);
     if (!shader_module) return;
 
-    DescriptorSetLayoutDesc layout_desc;
-    layout_desc.bindings = {
+    DescriptorSetLayoutDesc desc_set_layout;
+    desc_set_layout.bindings = {
         {0, DescriptorType::UNIFORM_BUFFER, 1},   // params
         {1, DescriptorType::STORAGE_BUFFER, 1},   // Scores (in/out)
     };
 
+    // Create pipeline layout from descriptor set layout
+    PipelineLayoutDesc pipeline_layout;
+    for (const auto& binding : desc_set_layout.bindings) {
+        PipelineLayoutDesc::Binding pl_binding;
+        pl_binding.binding = binding.binding;
+        switch (binding.type) {
+            case DescriptorType::UNIFORM_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::UNIFORM_BUFFER; break;
+            case DescriptorType::STORAGE_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_BUFFER; break;
+            case DescriptorType::STORAGE_IMAGE: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_IMAGE; break;
+            case DescriptorType::SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+            case DescriptorType::COMBINED_IMAGE_SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+        }
+        pl_binding.count = binding.count;
+        pl_binding.stages = ShaderStageFlags::COMPUTE;
+        pipeline_layout.bindings.push_back(pl_binding);
+    }
+
     PipelineDesc pipeline_desc;
     pipeline_desc.shader = shader_module;
-    pipeline_desc.layout = layout_desc;
+    pipeline_desc.layout = pipeline_layout;
     pipeline_desc.workgroup_size[0] = 256;
     pipeline_desc.workgroup_size[1] = 1;
     pipeline_desc.workgroup_size[2] = 1;
@@ -303,7 +352,7 @@ void attention_softmax(Tensor& out, const Tensor& scores, const Tensor* mask) {
         return;
     }
 
-    DescriptorSet* descriptor_set = backend->create_descriptor_set(layout_desc);
+    DescriptorSet* descriptor_set = backend->create_descriptor_set(desc_set_layout);
     if (!descriptor_set) {
         backend->destroy_pipeline(pipeline);
         backend->destroy_shader_module(shader_module);
@@ -312,8 +361,7 @@ void attention_softmax(Tensor& out, const Tensor& scores, const Tensor* mask) {
 
     BufferDesc param_desc;
     param_desc.size = sizeof(AttentionSoftmaxParams);
-    param_desc.usage = BufferUsage::UNIFORM;
-    param_desc.memory_type = MemoryType::HOST;
+        param_desc.memory_type = MemoryType::HOST;
     Buffer* param_buffer = backend->create_buffer(param_desc);
 
     AttentionSoftmaxParams params;
@@ -367,9 +415,9 @@ void attention_output(Tensor& out, const Tensor& attn, const Tensor& v) {
 
     // attn: [B, S, S], v: [B, S, H], out: [B, S, H]
     Shape v_shape = v.shape();
-    int B = v_shape.rank() == 3 ? v_shape[0] : 1;
-    int S = v_shape.rank() == 3 ? v_shape[1] : v_shape[0];
-    int H = v_shape[v_shape.rank() - 1];
+    int B = v_shape.ndim == 3 ? v_shape[0] : 1;
+    int S = v_shape.ndim == 3 ? v_shape[1] : v_shape[0];
+    int H = v_shape[v_shape.ndim - 1];
 
     int lda = S;
     int ldv = H;
@@ -387,17 +435,34 @@ void attention_output(Tensor& out, const Tensor& attn, const Tensor& v) {
     ShaderModule* shader_module = backend->create_shader_module(shader_desc);
     if (!shader_module) return;
 
-    DescriptorSetLayoutDesc layout_desc;
-    layout_desc.bindings = {
+    DescriptorSetLayoutDesc desc_set_layout;
+    desc_set_layout.bindings = {
         {0, DescriptorType::UNIFORM_BUFFER, 1},   // params
         {1, DescriptorType::STORAGE_BUFFER, 1},   // Attention
         {2, DescriptorType::STORAGE_BUFFER, 1},   // V
         {3, DescriptorType::STORAGE_BUFFER, 1},   // Output
     };
 
+    // Create pipeline layout from descriptor set layout
+    PipelineLayoutDesc pipeline_layout;
+    for (const auto& binding : desc_set_layout.bindings) {
+        PipelineLayoutDesc::Binding pl_binding;
+        pl_binding.binding = binding.binding;
+        switch (binding.type) {
+            case DescriptorType::UNIFORM_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::UNIFORM_BUFFER; break;
+            case DescriptorType::STORAGE_BUFFER: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_BUFFER; break;
+            case DescriptorType::STORAGE_IMAGE: pl_binding.type = PipelineLayoutDesc::Binding::Type::STORAGE_IMAGE; break;
+            case DescriptorType::SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+            case DescriptorType::COMBINED_IMAGE_SAMPLER: pl_binding.type = PipelineLayoutDesc::Binding::Type::SAMPLER; break;
+        }
+        pl_binding.count = binding.count;
+        pl_binding.stages = ShaderStageFlags::COMPUTE;
+        pipeline_layout.bindings.push_back(pl_binding);
+    }
+
     PipelineDesc pipeline_desc;
     pipeline_desc.shader = shader_module;
-    pipeline_desc.layout = layout_desc;
+    pipeline_desc.layout = pipeline_layout;
     pipeline_desc.workgroup_size[0] = 16;
     pipeline_desc.workgroup_size[1] = 16;
     pipeline_desc.workgroup_size[2] = 1;
@@ -408,7 +473,7 @@ void attention_output(Tensor& out, const Tensor& attn, const Tensor& v) {
         return;
     }
 
-    DescriptorSet* descriptor_set = backend->create_descriptor_set(layout_desc);
+    DescriptorSet* descriptor_set = backend->create_descriptor_set(desc_set_layout);
     if (!descriptor_set) {
         backend->destroy_pipeline(pipeline);
         backend->destroy_shader_module(shader_module);
@@ -417,8 +482,7 @@ void attention_output(Tensor& out, const Tensor& attn, const Tensor& v) {
 
     BufferDesc param_desc;
     param_desc.size = sizeof(AttentionOutputParams);
-    param_desc.usage = BufferUsage::UNIFORM;
-    param_desc.memory_type = MemoryType::HOST;
+        param_desc.memory_type = MemoryType::HOST;
     Buffer* param_buffer = backend->create_buffer(param_desc);
 
     AttentionOutputParams params;

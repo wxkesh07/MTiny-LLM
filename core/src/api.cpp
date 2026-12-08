@@ -31,6 +31,14 @@ Error initialize() {
     std::lock_guard<std::mutex> lock(g_init_mutex);
     if (g_initialized) return Error::SUCCESS;
 
+    // Disable Vulkan backend to avoid issues on Windows
+    // MUST be set before first GGML/llama.cpp call (static registry initialization)
+#if defined(_WIN32)
+    _putenv("GGML_DISABLE_VULKAN=1");
+#else
+    setenv("GGML_DISABLE_VULKAN", "1", 1);
+#endif
+
     llama_backend_init();
     g_initialized = true;
     log(LogLevel::INFO, "MTiny-LLM initialized v%d.%d.%d", version().major, version().minor, version().patch);
@@ -69,7 +77,11 @@ std::vector<BackendType> available_backends() {
 Backend* create_backend(BackendType type) {
     switch (type) {
         case BackendType::CPU:
+#ifdef MTINY_HAS_CPU_BACKEND
             return create_cpu_backend();
+#else
+            return nullptr;
+#endif
         case BackendType::METAL:
             // return new MetalBackend();  // To be implemented
             return nullptr;
@@ -160,17 +172,31 @@ mtiny_backend_t* mtiny_backend_create(mtiny_backend_type_t type) {
     return reinterpret_cast<mtiny_backend_t*>(mtiny::create_backend(static_cast<mtiny::BackendType>(type)));
 }
 
+mtiny_error_t mtiny_backend_initialize(mtiny_backend_t* backend) {
+    if (!backend) return MTINY_ERROR_INVALID_ARG;
+    mtiny::Backend* b = reinterpret_cast<mtiny::Backend*>(backend);
+    return static_cast<mtiny_error_t>(b->initialize());
+}
+
 void mtiny_backend_destroy(mtiny_backend_t* backend) {
     mtiny::destroy_backend(reinterpret_cast<mtiny::Backend*>(backend));
 }
 
 mtiny_model_t* mtiny_model_load_gguf(const char* path, mtiny_backend_t* backend) {
+    printf("[MTiny] mtiny_model_load_gguf: path=%s\n", path);
+    fflush(stdout);
     if (!path || !backend) return nullptr;
     mtiny::Model* model = new mtiny::Model();
+    printf("[MTiny] mtiny_model_load_gguf: calling load_from_gguf\n");
+    fflush(stdout);
     if (!model->load_from_gguf(path, reinterpret_cast<mtiny::Backend*>(backend))) {
+        printf("[MTiny] mtiny_model_load_gguf: load_from_gguf failed\n");
+        fflush(stdout);
         delete model;
         return nullptr;
     }
+    printf("[MTiny] mtiny_model_load_gguf: done\n");
+    fflush(stdout);
     return reinterpret_cast<mtiny_model_t*>(model);
 }
 
@@ -179,12 +205,20 @@ void mtiny_model_destroy(mtiny_model_t* model) {
 }
 
 mtiny_context_t* mtiny_context_create(mtiny_model_t* model, mtiny_backend_t* backend, int max_seq_len) {
+    printf("[MTiny] mtiny_context_create: max_seq_len=%d\n", max_seq_len);
+    fflush(stdout);
     if (!model || !backend) return nullptr;
     mtiny::Context* ctx = new mtiny::Context();
+    printf("[MTiny] mtiny_context_create: calling init\n");
+    fflush(stdout);
     if (!ctx->init(reinterpret_cast<mtiny::Model*>(model), reinterpret_cast<mtiny::Backend*>(backend), 1, max_seq_len)) {
+        printf("[MTiny] mtiny_context_create: init failed\n");
+        fflush(stdout);
         delete ctx;
         return nullptr;
     }
+    printf("[MTiny] mtiny_context_create: done\n");
+    fflush(stdout);
     return reinterpret_cast<mtiny_context_t*>(ctx);
 }
 
@@ -193,6 +227,8 @@ void mtiny_context_destroy(mtiny_context_t* ctx) {
 }
 
 int mtiny_generate(mtiny_context_t* ctx, const int* prompt, int prompt_len, int* output, int max_tokens, float temp, float top_p, int top_k) {
+    printf("[MTiny] mtiny_generate: prompt_len=%d, max_tokens=%d\n", prompt_len, max_tokens);
+    fflush(stdout);
     if (!ctx || !prompt || !output) return -1;
     mtiny::GenerationConfig config;
     config.temperature = temp;
@@ -200,24 +236,78 @@ int mtiny_generate(mtiny_context_t* ctx, const int* prompt, int prompt_len, int*
     config.top_k = top_k;
     config.max_tokens = max_tokens;
     std::vector<int> prompt_vec(prompt, prompt + prompt_len);
+    printf("[MTiny] mtiny_generate: calling Context::generate\n");
+    fflush(stdout);
     auto result = reinterpret_cast<mtiny::Context*>(ctx)->generate(prompt_vec, config);
+    printf("[MTiny] mtiny_generate: Context::generate returned %zu tokens: ", result.size());
+    for (size_t i = 0; i < result.size(); ++i) {
+        printf("%d ", result[i]);
+    }
+    printf("\n");
+    fflush(stdout);
     int n = std::min(max_tokens, (int)result.size());
     std::copy(result.begin(), result.begin() + n, output);
     return n;
 }
 
 int mtiny_tokenize(mtiny_model_t* model, const char* text, int* tokens, int max_tokens, int add_bos) {
+    printf("[MTiny] mtiny_tokenize: text='%s', max_tokens=%d\n", text, max_tokens);
+    fflush(stdout);
     if (!model || !text || !tokens) return -1;
     auto result = reinterpret_cast<mtiny::Model*>(model)->tokenize(text, add_bos);
+    printf("[MTiny] mtiny_tokenize: got %zu tokens: ", result.size());
+    for (size_t i = 0; i < result.size(); ++i) {
+        printf("%d ", result[i]);
+    }
+    printf("\n");
+    fflush(stdout);
     int n = std::min(max_tokens, (int)result.size());
     std::copy(result.begin(), result.begin() + n, tokens);
     return n;
 }
 
 int mtiny_detokenize(mtiny_model_t* model, const int* tokens, int num_tokens, char* buffer, int buffer_size) {
-    if (!model || !tokens || !buffer) return -1;
+    printf("[MTiny] mtiny_detokenize: num_tokens=%d, buffer_size=%d\n", num_tokens, buffer_size);
+    fflush(stdout);
+    if (!model || !tokens || !buffer) {
+        printf("[MTiny] mtiny_detokenize: invalid args\n");
+        fflush(stdout);
+        return -1;
+    }
     std::vector<int> tok_vec(tokens, tokens + num_tokens);
+    printf("[MTiny] mtiny_detokenize: calling model->detokenize\n");
+    fflush(stdout);
     std::string result = reinterpret_cast<mtiny::Model*>(model)->detokenize(tok_vec);
+    printf("[MTiny] mtiny_detokenize: result='%s'\n", result.c_str());
+    fflush(stdout);
+    int n = std::min(buffer_size - 1, (int)result.size());
+    std::copy(result.begin(), result.begin() + n, buffer);
+    buffer[n] = '\0';
+    return n;
+}
+
+const char* mtiny_model_get_chat_template(mtiny_model_t* model) {
+    if (!model) return nullptr;
+    const std::string& tmpl = reinterpret_cast<mtiny::Model*>(model)->chat_template();
+    return tmpl.c_str();
+}
+
+int mtiny_model_apply_chat_template(mtiny_model_t* model, const char** roles, const char** contents, int num_messages, int add_assistant_prompt, char* buffer, int buffer_size) {
+    if (!model || !roles || !contents || !buffer) return -1;
+    if (num_messages <= 0) return -1;
+
+    std::vector<std::pair<std::string, std::string>> messages;
+    messages.reserve(num_messages);
+    for (int i = 0; i < num_messages; ++i) {
+        if (roles[i] && contents[i]) {
+            messages.emplace_back(roles[i], contents[i]);
+        }
+    }
+    if (messages.empty()) return -1;
+
+    std::string result = reinterpret_cast<mtiny::Model*>(model)->apply_chat_template(messages, add_assistant_prompt != 0);
+    if (result.empty()) return -1;
+
     int n = std::min(buffer_size - 1, (int)result.size());
     std::copy(result.begin(), result.begin() + n, buffer);
     buffer[n] = '\0';

@@ -2,9 +2,10 @@
 
 namespace mtiny {
 
-void CpuDescriptorSet::write_buffer(uint32_t binding, Buffer* buffer, size_t offset, size_t size) {
+void CpuDescriptorSet::write_buffer(uint32_t binding, const Buffer* buffer, size_t offset, size_t size) {
     VkDescriptorBufferInfo buffer_info{};
-    if (auto* cpu_buffer = dynamic_cast<CpuBuffer*>(buffer)) {
+    // Need to const_cast since we only read from it
+    if (auto* cpu_buffer = dynamic_cast<CpuBuffer*>(const_cast<Buffer*>(buffer))) {
         buffer_info.buffer = cpu_buffer->vk_buffer();
         buffer_info.offset = offset;
         buffer_info.range = size == 0 ? cpu_buffer->size() : size;

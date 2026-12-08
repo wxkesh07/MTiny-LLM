@@ -6,6 +6,7 @@ add_library(mtiny-core STATIC
     src/buffer.cpp
     src/model.cpp
     src/context.cpp
+    src/cpu_reference.cpp
     src/api.cpp
 )
 
@@ -40,14 +41,17 @@ set_target_properties(mtiny-core PROPERTIES
 # CPU Backend
 if(BUILD_CPU_BACKEND)
     add_subdirectory(src/cpu)
+    # Lets api.cpp call create_cpu_backend(); platforms that build mtiny-core
+    # without the CPU backend (e.g. iOS until Metal lands) fall back to nullptr.
+    target_compile_definitions(mtiny-core PRIVATE MTINY_HAS_CPU_BACKEND=1)
 endif()
 
-# Metal Backend
-if(BUILD_METAL_BACKEND)
+# Metal Backend (sources are not in this tree yet - see the guard in the root CMakeLists)
+if(BUILD_METAL_BACKEND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/metal/metal_backend.mm")
     add_subdirectory(src/metal)
 endif()
 
-# Vulkan Backend
-if(BUILD_VULKAN_BACKEND)
+# Vulkan Backend (sources are not in this tree yet)
+if(BUILD_VULKAN_BACKEND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/vulkan/vulkan_backend.cpp")
     add_subdirectory(src/vulkan)
 endif()

@@ -99,6 +99,12 @@ public:
     // Tokenization (delegates to llama.cpp if available)
     std::vector<int> tokenize(const std::string& text, bool add_bos = true) const;
     std::string detokenize(const std::vector<int>& tokens) const;
+    // Single-token piece, with the leading space that streaming needs.
+    std::string token_to_piece(int token) const;
+
+    // Chat template
+    const std::string& chat_template() const { return chat_template_; }
+    std::string apply_chat_template(const std::vector<std::pair<std::string, std::string>>& messages, bool add_assistant_prompt = true) const;
 
 private:
     ModelConfig config_;
@@ -120,6 +126,7 @@ private:
     void* llama_vocab_ = nullptr;
     void* llama_ctx_ = nullptr;
     std::string model_path_;  // Store path for tensor extraction
+    std::string chat_template_;  // Jinja2 chat template from model metadata
 
     // Private helpers
     void extract_weights(Backend* backend);
