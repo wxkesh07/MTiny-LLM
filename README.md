@@ -33,7 +33,7 @@ Windows, and many embedded boards, so MTiny-LLM treats it as the first-class bac
 
 | Component | Status |
 | --- | --- |
-| Core engine: GGUF load, tokenizer, KV cache, sampler, transformer loop | Working; TinyLlama 1.1B Chat Q4_K_M runs end to end |
+| Core engine: GGUF load, tokenizer, KV cache, sampler, transformer loop | The full pipeline executes on Vulkan, but output is not correct yet. Loading, tokenization, and the transformer layers all run; the hidden state collapses to zeros partway through the layers, so the sampled tokens are not meaningful. This is the active debugging target. |
 | Vulkan compute backend (`mtiny-cpu`) | Working on Vulkan devices, including lavapipe; kernel coverage is still expanding |
 | Native quantized kernels | In progress; quantized weights are dequantized to FP16 at load time, and several ops still fall back to scalar C++ |
 | Metal backend | Scaffolded only; no implementation yet |
@@ -190,7 +190,7 @@ at the compute plumbing.
 
 - [x] Vulkan device, buffers, pipelines, and compute dispatch
 - [x] GGUF model loading and tokenization
-- [x] TinyLlama 1.1B end-to-end inference on Vulkan
+- [x] Full Vulkan pipeline runs (embedding → layers → sampler); output correctness is under debug (hidden state collapses to zeros in transformer layers)
 - [x] F32 reference forward pass and llama.cpp ground-truth comparison
 - [ ] Native quantized dequant/matmul kernels (remove scalar fallbacks)
 - [ ] Token-by-token correctness test suite against the reference
