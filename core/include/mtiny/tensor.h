@@ -32,6 +32,8 @@ public:
     Backend* backend() const { return backend_; }
     const Shape& shape() const { return shape_; }
     DataType dtype() const { return dtype_; }
+    // Debug: direct access to dtype_ member
+    DataType dtype_raw() const { return dtype_; }
     MemoryType memory_type() const { return mem_type_; }
     size_t bytes() const { return shape_.bytes(dtype_); }
     int64_t numel() const { return shape_.numel(); }
@@ -52,9 +54,10 @@ public:
 
     // Data access (may synchronize)
     void* data() { return map(); }
-    const void* data() const { return const_cast<Tensor*>(this)->map(); }
+    const void* data() const { return map(); }
     void* map();      // Map for CPU access (blocks if needed)
-    void unmap();     // Unmap after CPU access
+    const void* map() const;  // Const version
+    void unmap() const;     // Unmap after CPU access (const since it doesn't modify tensor state)
 
     // Copy operations
     void copy_from(const Tensor& src);  // Backend handles cross-device
@@ -73,6 +76,10 @@ public:
     static Tensor from_host(Backend* backend, const void* data, const Shape& shape, DataType dtype);
     static Tensor from_buffer(Backend* backend, Buffer* buffer, const Shape& shape, DataType dtype, size_t offset = 0);
 
+    // Backend-free tensor: owns a host allocation. Used by the reference
+    // inference path, which needs weights without a GPU backend.
+    static Tensor from_host_owned(const void* data, size_t nbytes, const Shape& shape, DataType dtype);
+
 private:
     Backend* backend_ = nullptr;
     Buffer* buffer_ = nullptr;
@@ -81,6 +88,7 @@ private:
     MemoryType mem_type_ = MemoryType::DEVICE;
     size_t offset_ = 0;
     bool owns_buffer_ = false;
+    std::shared_ptr<std::vector<uint8_t>> host_owner_;
 
     friend class Backend;
     friend class Buffer;

@@ -19,9 +19,9 @@ layout(set = 0, binding = 2, std430) readonly buffer InputK { float k[]; };
 layout(set = 0, binding = 3, std430) writeonly buffer OutputS { float s[]; };
 
 void main() {
-    int b = gl_WorkGroupID.z;
-    int i = gl_WorkGroupID.y * 16 + gl_LocalInvocationID.y;
-    int j = gl_WorkGroupID.x * 16 + gl_LocalInvocationID.x;
+    int b = int(gl_WorkGroupID.z);
+    int i = int(gl_WorkGroupID.y) * 16 + int(gl_LocalInvocationID.y);
+    int j = int(gl_WorkGroupID.x) * 16 + int(gl_LocalInvocationID.x);
 
     if (b >= params.B || i >= params.S || j >= params.S) return;
 

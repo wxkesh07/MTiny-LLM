@@ -39,9 +39,8 @@ Buffer& Buffer::operator=(Buffer&& other) noexcept {
 }
 
 Buffer::~Buffer() {
-    if (owns_handle_ && handle_ && backend_) {
-        backend_->destroy_buffer(this);
-    }
+    // Backend owns the buffer lifecycle; don't call destroy_buffer here
+    // to avoid double-free / recursion. The backend's destroy_buffer will delete this.
 }
 
 void* Buffer::map(size_t offset, size_t size) {

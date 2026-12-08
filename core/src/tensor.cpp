@@ -9,30 +9,30 @@ namespace mtiny {
 // Shape::bytes
 size_t Shape::bytes(DataType dt) const {
     static const float type_sizes[] = {
-        0.0f,    // UNKNOWN
-        4.0f,    // F32
-        2.0f,    // F16
-        2.0f,    // BF16
-        0.5f,    // Q4_0 (18 bytes per 32 elements = 0.5625 bytes/elem)
-        0.5f,    // Q4_1
-        0.625f,  // Q5_0
-        0.625f,  // Q5_1
-        1.0f,    // Q8_0
-        1.0f,    // Q8_1
-        1.0f,    // I8
-        2.0f,    // I16
-        4.0f,    // I32
-        8.0f,    // I64
-        8.0f,    // F64
-        0.5625f, // Q4_K
-        0.625f,  // Q5_K
-        0.75f,   // Q6_K
-        0.4375f, // Q3_K
-        0.3125f, // Q2_K
+        0.0f,       // UNKNOWN (0)
+        4.0f,       // F32 (1)
+        2.0f,       // F16 (2)
+        2.0f,       // BF16 (3)
+        0.5625f,    // Q4_0 (4) - 18 bytes per 32 elements = 0.5625
+        0.625f,     // Q4_1 (5) - 20 bytes per 32 elements = 0.625
+        0.6875f,    // Q5_0 (6) - 22 bytes per 32 elements = 0.6875
+        0.75f,      // Q5_1 (7) - 24 bytes per 32 elements = 0.75
+        1.0625f,    // Q8_0 (8) - 34 bytes per 32 elements = 1.0625
+        1.125f,     // Q8_1 (9) - 36 bytes per 32 elements = 1.125
+        1.0f,       // I8 (10)
+        2.0f,       // I16 (11)
+        4.0f,       // I32 (12)
+        8.0f,       // I64 (13)
+        8.0f,       // F64 (14)
+        0.5625f,    // Q4_K (15) - 144 bytes per 256 elements = 0.5625
+        0.6875f,    // Q5_K (16) - 176 bytes per 256 elements = 0.6875
+        0.8203125f, // Q6_K (17) - 210 bytes per 256 elements = 0.8203125
+        0.4296875f, // Q3_K (18) - 110 bytes per 256 elements = 0.4296875
+        0.328125f,  // Q2_K (19) - 84 bytes per 256 elements = 0.328125
     };
     int dt_int = static_cast<int>(dt);
     size_t elem_size = (dt_int >= 0 && dt_int < (int)(sizeof(type_sizes)/sizeof(type_sizes[0]))) ?
-                       static_cast<size_t>(type_sizes[dt_int] * numel()) : 0;
+                       static_cast<size_t>(type_sizes[dt_int] * numel() + 0.5f) : 0;
     return elem_size;
 }
 
@@ -53,7 +53,8 @@ Tensor::Tensor(Backend* backend, const Shape& shape, DataType dtype, MemoryType 
 Tensor::Tensor(Tensor&& other) noexcept
     : backend_(other.backend_), buffer_(other.buffer_),
       shape_(other.shape_), dtype_(other.dtype_), mem_type_(other.mem_type_),
-      offset_(other.offset_), owns_buffer_(other.owns_buffer_) {
+      offset_(other.offset_), owns_buffer_(other.owns_buffer_),
+      host_owner_(std::move(other.host_owner_)) {
     other.backend_ = nullptr;
     other.buffer_ = nullptr;
     other.owns_buffer_ = false;
@@ -71,6 +72,7 @@ Tensor& Tensor::operator=(Tensor&& other) noexcept {
         mem_type_ = other.mem_type_;
         offset_ = other.offset_;
         owns_buffer_ = other.owns_buffer_;
+        host_owner_ = std::move(other.host_owner_);
         other.backend_ = nullptr;
         other.buffer_ = nullptr;
         other.owns_buffer_ = false;
@@ -93,17 +95,28 @@ Tensor Tensor::view(const Shape& new_shape) const {
     view.dtype_ = dtype_;
     view.mem_type_ = mem_type_;
     view.offset_ = offset_;
+    view.host_owner_ = host_owner_;
     view.owns_buffer_ = false;  // View doesn't own buffer
     return view;
 }
 
 Tensor Tensor::slice(int dim, int64_t start, int64_t end) const {
-    if (dim < 0 || dim >= shape_.ndim) return Tensor();
+    printf("[MTiny] Tensor::slice: this dtype_=%d, dim=%d, start=%lld, end=%lld, shape[dim]=%lld\n", (int)dtype_, dim, (long long)start, (long long)end, (long long)shape_[dim]);
+    fflush(stdout);
+    if (dim < 0 || dim >= shape_.ndim) {
+        printf("[MTiny] Tensor::slice: invalid dim, returning default\n");
+        fflush(stdout);
+        return Tensor();
+    }
     if (start < 0) start += shape_[dim];
     if (end < 0) end += shape_[dim];
     start = std::max<int64_t>(0, start);
     end = std::min<int64_t>(shape_[dim], end);
-    if (start >= end) return Tensor();
+    if (start >= end) {
+        printf("[MTiny] Tensor::slice: start>=end, returning default\n");
+        fflush(stdout);
+        return Tensor();
+    }
 
     Tensor result;
     result.backend_ = backend_;
@@ -112,7 +125,10 @@ Tensor Tensor::slice(int dim, int64_t start, int64_t end) const {
     result.shape_[dim] = end - start;
     result.dtype_ = dtype_;
     result.mem_type_ = mem_type_;
+    result.host_owner_ = host_owner_;
     result.owns_buffer_ = false;
+    printf("[MTiny] Tensor::slice: result dtype_=%d\n", (int)result.dtype_);
+    fflush(stdout);
 
     // Compute offset for the slice
     // For row-major layout, calculate the linear offset
@@ -157,6 +173,7 @@ Tensor Tensor::transpose(int dim0, int dim1) const {
     result.dtype_ = dtype_;
     result.mem_type_ = mem_type_;
     result.offset_ = offset_;
+    result.host_owner_ = host_owner_;
     result.owns_buffer_ = false;
     // Strides would need update
     return result;
@@ -171,22 +188,62 @@ Tensor Tensor::reshape(const Shape& new_shape) const {
     result.dtype_ = dtype_;
     result.mem_type_ = mem_type_;
     result.offset_ = offset_;
+    result.host_owner_ = host_owner_;
     result.owns_buffer_ = false;
     return result;
 }
 
 // Data mapping
 void* Tensor::map() {
-    if (!buffer_ || !backend_) return nullptr;
-    return buffer_->map(offset_, shape_.bytes(dtype_));
+    if (host_owner_) {
+        return host_owner_->data() + offset_;
+    }
+    printf("[MTiny] Tensor::map: this=%p, buffer_=%p, backend_=%p, offset_=%zu, dtype=%d\n",
+           this, buffer_, backend_, offset_, (int)dtype_);
+    fflush(stdout);
+    if (!buffer_ || !backend_) {
+        printf("[MTiny] Tensor::map: returning nullptr (buffer_=%p, backend_=%p)\n", buffer_, backend_);
+        fflush(stdout);
+        return nullptr;
+    }
+    void* result = buffer_->map(offset_, shape_.bytes(dtype_));
+    printf("[MTiny] Tensor::map: result=%p\n", result);
+    fflush(stdout);
+    return result;
 }
 
-void Tensor::unmap() {
+const void* Tensor::map() const {
+    if (host_owner_) {
+        return host_owner_->data() + offset_;
+    }
+    printf("[MTiny] Tensor::map const: this=%p, buffer_=%p, backend_=%p, offset_=%zu, dtype=%d\n",
+           this, buffer_, backend_, offset_, (int)dtype_);
+    fflush(stdout);
+    if (!buffer_ || !backend_) {
+        printf("[MTiny] Tensor::map const: returning nullptr (buffer_=%p, backend_=%p)\n", buffer_, backend_);
+        fflush(stdout);
+        return nullptr;
+    }
+    void* result = buffer_->map(offset_, shape_.bytes(dtype_));
+    printf("[MTiny] Tensor::map const: result=%p\n", result);
+    fflush(stdout);
+    return result;
+}
+
+void Tensor::unmap() const {
+    if (host_owner_) return;
     if (buffer_) buffer_->unmap();
 }
 
 // Copy operations
 void Tensor::copy_from(const Tensor& src) {
+    if (host_owner_) {
+        if (!src.host_owner_) return;
+        size_t n = std::min(bytes(), src.bytes());
+        std::memcpy(host_owner_->data() + offset_,
+                    src.host_owner_->data() + src.offset_, n);
+        return;
+    }
     if (!backend_ || !src.backend_) return;
     if (bytes() != src.bytes()) return;
 
@@ -201,11 +258,21 @@ void Tensor::copy_from(const Tensor& src) {
 }
 
 void Tensor::copy_from_host(const void* src, size_t bytes) {
+    if (host_owner_) {
+        size_t n = std::min(bytes, host_owner_->size() - offset_);
+        std::memcpy(host_owner_->data() + offset_, src, n);
+        return;
+    }
     if (!buffer_ || !backend_) return;
     backend_->copy_host_to_buffer(buffer_, src, bytes, offset_);
 }
 
 void Tensor::copy_to_host(void* dst, size_t bytes) const {
+    if (host_owner_) {
+        size_t n = std::min(bytes, host_owner_->size() - offset_);
+        std::memcpy(dst, host_owner_->data() + offset_, n);
+        return;
+    }
     if (!buffer_ || !backend_) return;
     backend_->copy_buffer_to_host(dst, buffer_, bytes, offset_);
 }
@@ -252,6 +319,18 @@ Tensor Tensor::from_buffer(Backend* backend, Buffer* buffer, const Shape& shape,
     t.dtype_ = dtype;
     t.offset_ = offset;
     t.owns_buffer_ = false;
+    return t;
+}
+
+Tensor Tensor::from_host_owned(const void* data, size_t nbytes, const Shape& shape, DataType dtype) {
+    Tensor t;
+    t.shape_ = shape;
+    t.dtype_ = dtype;
+    t.mem_type_ = MemoryType::HOST;
+    t.host_owner_ = std::make_shared<std::vector<uint8_t>>(nbytes);
+    if (data && nbytes > 0) {
+        std::memcpy(t.host_owner_->data(), data, nbytes);
+    }
     return t;
 }
 

@@ -13,7 +13,7 @@ layout(set = 0, binding = 2, std430) readonly buffer InputB { float b[]; };
 layout(set = 0, binding = 3, std430) writeonly buffer Output { float o[]; };
 
 void main() {
-    int idx = gl_GlobalInvocationID.x;
+    int idx = int(gl_GlobalInvocationID.x);
     if (idx >= params.N) return;
 
     switch (params.op) {

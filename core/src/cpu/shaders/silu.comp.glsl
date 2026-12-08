@@ -11,7 +11,7 @@ layout(set = 0, binding = 1, std430) readonly buffer Input { float x[]; };
 layout(set = 0, binding = 2, std430) writeonly buffer Output { float y[]; };
 
 void main() {
-    int idx = gl_GlobalInvocationID.x;
+    int idx = int(gl_GlobalInvocationID.x);
     if (idx >= params.N) return;
 
     float val = x[idx];
